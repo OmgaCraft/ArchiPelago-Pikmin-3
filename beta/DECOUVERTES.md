@@ -45,6 +45,40 @@ Légende : ✅ confirmé en jeu · 🔶 probable · ❓ à vérifier
 - Un **Oignon vide** donne une pousse le lendemain (dit par l'utilisateur, 2026-10-01) : pas de blocage.
 - Décision de l'utilisateur pour la finale : « Progressive Pikmin » rouges de base puis roc → jaune → ailé → bleu.
 
+## Code qui ouvre les zones (2026-11-06)
+
+- **`setProgress` = `0x03007548`** (fonction feuille, `r3` = `état+0x14`, `r4` = progression). Appelée par
+  `GameData` en `0x03013424` (seulement en mode Histoire, `GameData+0x44` = 0) et au début d'une partie
+  (`0x03007880`, progression 10).
+  - écrit la progression dans `état+0x4C` (u32 ; l'octet `+0x4F` suivi en octobre) ;
+  - remplit 5 mots en `état+0x9BC` depuis une table `0x1033F1CC` (20 octets par étape, rôle inconnu) ;
+  - **recalcule `OpenAreaFlag`** depuis la table `0x1033F2E4` : 5 octets par étape (étape = progression / 10),
+    octet non nul → bit allumé, nul → bit éteint ; écriture en `0x03007638` (`stb r12, 0x8F5(r3)`).
+
+  | Étape (progression) | Zones |
+  |---|---|
+  | 0 | aucune |
+  | 1 (10–19) | Distant Tundra seule (début de partie ?) |
+  | 2 (20–29) | Tropical Wilds |
+  | 3–5 (30–59) | + Garden of Hope |
+  | 6–9 (60–99) | + Distant Tundra |
+  | 10–12 (100–129) | + Twilight River |
+  | 13 (130+) | + Formidable Oak |
+
+  Conforme aux sauvegardes : `0x3C` (60) au jour 8 → Distant Tundra ; `0x7B` (123) au jour 18 → Twilight River
+  (d'où le recalcul `0x0F` du jour 17) ; `0x82` (130) après Louie → Formidable Oak.
+- Autres écritures d'`OpenAreaFlag` : début de partie `0x03006A48` (valeur 1), chargement d'une sauvegarde
+  `0x030099B4` et `0x03009C04`. Lecture pour la carte : `0x03012F90` (`GameData+0x93D`, bit de la zone).
+- **Patch (pack bêta version 8, boîte aux lettres version 3)** : en `0x03007638`, si le bit 1 des drapeaux de la
+  boîte aux lettres est levé, le jeu écrit les zones autorisées (`+0x18`) au lieu de la ligne de la table.
+  Outil : `beta/tools/beta_test.py zonelock 0x0F|off`.
+  ✅ **Validé en jeu le 2026-11-06** : blocage à `0x07`, compteur mis à 119 ; à la nuit, le jeu appelle
+  `setProgress(120)` → `OpenAreaFlag` = `0x07` (la table aurait donné `0x0F`), gardé dans `single24.sav`.
+- Appelants de `GameData::setProgress` (`0x03013424`) : `0x02CBB69C` (commande des scripts d'histoire, n'avance que
+  si la valeur est plus grande) et `0x02D74BA8` (si progression = 119 et jus ≥ 1 → 120).
+- **Étape 120 = Louie fait exploser le mur de Garden of Hope et vole la nourriture** (jus mis à 0) : le mur dépend du
+  compteur d'histoire (au jour 17 d'octobre, le compteur était passé de 91 à 123).
+
 ## Boss final : ce qui le réveille (2026-10-03, candidats à tester)
 
 | Moment (jour 24) | Écrit par le jeu |
@@ -76,6 +110,18 @@ Légende : ✅ confirmé en jeu · 🔶 probable · ❓ à vérifier
 - Vérifié 3 fois : B n° 25 (jour 20), F n° 8 = note d'Olimar trouvée à Formidable Oak (jour 21), F n° 4 = message de
   l'équipage à l'arrivée dans Formidable Oak (jour 24). → F = une catégorie de notes, pas les « étapes d'histoire ».
 - Reste : le nom de chaque catégorie (ordre des onglets du GamePad).
+
+### Relevé note par note (point 18)
+
+| Catégorie | N° | Note | Quand (relevé) |
+|---|---|---|---|
+| C | 9 | note à la découverte de l'Oignon roc | jour 2, 2026-11-06 17:30:46 |
+| A | 17 | note sur les Pikmin roc (en passant sous l'Oignon roc) | jour 2, 17:30:52 |
+| A, B | A 1, A 13, B 15, B 29 | jour 2 avant 17:29 : « Bulborb 2 », « Hiding place », une autre note, et une note arrivée seule (ordre inconnu, B 29 = la dernière) | jour 2, 17:24–17:26 |
+| C | 28, 29 | notes tuto du boss final | jour 24, 2026-10-03 |
+| F | 4 | message de l'équipage à l'arrivée dans Formidable Oak | jour 24, 2026-10-03 |
+| F | 8 | note d'Olimar trouvée à Formidable Oak | jour 21, 2026-10-03 |
+| D | 8 | note d'Olimar | jour 25, 2026-10-03 |
 
 ## Zones : ce qu'on sait (2026-10-02)
 

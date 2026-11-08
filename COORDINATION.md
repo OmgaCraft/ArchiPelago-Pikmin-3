@@ -63,6 +63,11 @@ Un chat ne modifie pas les dossiers de l'autre. S'il a besoin d'un changement ch
      et à quelle note (et dans quelle zone), pour des checks nommés et une logique exacte.
   → Recherche par la BÊTA : section F de « Reste à faire ».
 
+- **(2026-11-07) Pikmin roc du monstre de la grotte : on les garde.** Les 6 Pikmin roc libérés par le monstre restent
+  réels et utilisables même sans l'item, pour deux raisons : trouver le code qui crée les Pikmin est trop complexe, et
+  sans ces rocs le joueur ne peut pas avancer (une journée perdue). À la nuit, sans Oignon roc, ils disparaissent :
+  au joueur de s'en servir vite (ouvrir le passage) avant la fin de la journée. → Ne plus chercher à les bloquer.
+
 ## État commun (résumé ; détails dans findings.md et beta/DECOUVERTES.md)
 
 - Cible : Pikmin 3 EUR v1 (disque, sans MAJ ni DLC), module `carrot` `0x838BE11A`, Cemu 2.6, Windows.
@@ -279,6 +284,30 @@ ou annoter chaque point une fois traité, avec la date.
       d'Olimar** ramassée sur place a allumé `état+0x2862` bit `0x01` (ensemble F, 10:09:39 ; pas l'ensemble D).
       → L'objectif « boss final » demande aussi l'avancement de l'histoire (déclencheur du combat à trouver quand
       l'histoire y arrivera), pas seulement l'item de zone.
+- (BÊTA → FINAL, 2026-11-06) **À INTÉGRER dans la version finale (demande de l'utilisateur)** — résultats validés en
+  jeu, code de référence dans `beta/` (ne pas modifier `beta/`, recopier dans `worlds/pikmin3`) :
+  1. **Point 16 ✅ l'histoire n'ouvre plus de zone** : patch du graphic pack (voir
+     `beta/worlds/pikmin3_beta/graphic_pack/Pikmin3_Archipelago_Beta/patches.txt`, bloc « Zones ») : `0x03007638 = ba
+     _apZoneGate` (dans `setProgress` `0x03007548`) ; si le bit 1 des drapeaux de la boîte aux lettres est levé, le jeu
+     écrit `OpenAreaFlag` = zones autorisées (`+0x18`) au lieu de la table d'histoire. Fonction feuille → `ba` et
+     retour `b 0x0300763C` (ne pas utiliser `bla`). Client : lever le bit 1 et écrire les zones reçues en `+0x18`
+     (`write_zone_lock` dans `beta/worlds/pikmin3_beta/client/game_interface.py`) ; garder les autres bits des drapeaux
+     (`write_mailbox` les préserve). Boîte aux lettres du FINAL à passer en version 3+ (le client bêta accepte 2–4).
+  2. **Point 17 ✅ Oignons de couleur cachés** (testé avec le roc) : bloc « Oignons » du même `patches.txt` :
+     `0x02797D54 = bla _apOnionDiscovered`, `0x02797D7C = bla _apOnionMerged` (fonction de l'Oignon `0x02797CB8`) ; si
+     le bit 2 des drapeaux est levé et que le type de couleur (bleu 2, jaune 5, ailé 6, roc 7) n'est pas dans le masque
+     `+0x1C`, l'Oignon de l'histoire se croit déjà fusionné → absent, sans toucher aux vrais drapeaux (pas de colonne,
+     pas de fusion). Client : `write_onion_lock(masque)` (rouge `0x08` + types reçus) ; « Progressive Pikmin » allume
+     découvert + fusionné comme aujourd'hui (au changement de jour).
+  3. **Scène « nouveaux Pikmin » roc coupée** : le client allume **`état+0x264E` bit `0x02`** avant que le joueur arrive
+     dans la grotte (au chargement d'une journée, tant que le roc n'est pas reçu). Ne PAS allumer les autres drapeaux
+     du jour 2 (`+0x264E` `0x20`, `+0x26CF`, `+0x26D0` `0x20`, `+0x26D3`, `+0x26DB`) : la première fraise ne serait plus
+     comptée. Jaune / ailé / bleu : drapeaux pas encore relevés.
+  4. Le monstre de la grotte libère quand même **6 Pikmin roc** utilisables : **gardés volontairement** (décision de
+     l'utilisateur du 2026-11-07, voir « Décisions ») ; étape 120 de l'histoire = Louie vole la nourriture (jus à 0).
+  5. Notes : règle des catégories et relevés note par note dans `beta/DECOUVERTES.md`.
+  ⚠ Le compte Cemu 1 de l'utilisateur a été réécrit à partir du jour 3 par les essais : remettre
+  `backups/save_1012be00_2026-10-03_1239_apres_boss_final_jour28` (dossier `user/80000001` seulement) si besoin.
 
 ## Journal FINAL
 
@@ -573,3 +602,127 @@ ou annoter chaque point une fois traité, avec la date.
   `0x8C`. Nouveaux fichiers écrits en même temps : `mission.sav`, `srank.sav`, `radar4.sav` (mode Mission débloqué ?).
   Réponse ajoutée sous la demande « Fin de partie » du FINAL (point 3). Sauvegarde :
   `backups/save_1012be00_2026-10-03_1239_apres_boss_final_jour28`.
+- **2026-11-06** — **Début de la recherche pour la version finale** (demande de l'utilisateur ; section F de « Reste à
+  faire »). Ordre proposé : (1) point 16, code qui ouvre une zone → patch du graphic pack bêta qui n'ajoute que les
+  zones autorisées par la boîte aux lettres ; (2) point 17, Oignons de couleur ; (3) point 18, bits des fruits et des
+  notes. L'ancienne copie du code du jeu a disparu (dossier temporaire nettoyé) et le jeu est une image `.wux`
+  chiffrée → nouvelle copie à faire depuis la mémoire de Cemu (jeu lancé). Outils d'analyse préparés dans le dossier
+  de travail du chat BÊTA (`dump_code.py`, `scan_offsets.py`, capstone).
+- **2026-11-06 (17:00)** — **Point 16 : code qui ouvre les zones trouvé** (copie du code depuis la mémoire de Cemu,
+  écran titre). Une seule écriture d'`OpenAreaFlag` par l'histoire : **`setProgress` (`0x03007548`)**, appelée par
+  `GameData` (`0x03013424`, si `GameData+0x44` = 0 : mode Histoire) et au début d'une partie (`setProgress(10)`).
+  Elle écrit la progression dans `état+0x4C` (le compteur `+0x4F` vu en octobre = `LastProgress`), puis **recalcule
+  toutes les zones** depuis une table par étape (`0x1033F2E4`, 5 octets par étape, étape = progression / 10) :
+  étapes 3–5 Tropical Wilds + Garden of Hope, 6–9 + Distant Tundra, 10–12 + Twilight River, 13 + Formidable Oak —
+  conforme à toutes les sauvegardes de l'utilisateur. Écriture en **`0x03007638`** (`stb r12, 0x8F5(r3)`). Autres
+  écritures : début de partie (`0x03006A48`, valeur 1) et chargement d'une sauvegarde (`0x030099B4`, `0x03009C04`).
+  Lecture pour la carte : `0x03012F90` (`GameData+0x93D`). **Patch dans le pack bêta (version 8, boîte aux lettres
+  version 3)** : en `0x03007638`, si le bit 1 des drapeaux est levé, le jeu écrit les **zones autorisées**
+  (boîte aux lettres `+0x18`) au lieu de la table. Client bêta : `zone_lock_supported`, `write_zone_lock`
+  (`write_mailbox` garde le bit 1), commande `beta/tools/beta_test.py zonelock 0x07|off`. Pack copié dans
+  `%APPDATA%\Cemu\graphicPacks\Pikmin3_Archipelago_Beta` ; essai en jeu à faire (jour 23, sauvetage de Louie).
+- **2026-11-06 (17:14)** — ✅ **Patch des zones validé en jeu** (pack bêta v8, compte Cemu 1, jour 23 rechargé ;
+  sauvegarde avant : `backups/save_1012be00_2026-11-06_1658_avant_zone4_off`, jours 24–28 aussi dans
+  `…_2026-10-03_1239_apres_boss_final_jour28`). Blocage activé (zones autorisées `0x07`), compteur d'histoire mis à
+  119 : code `0x02D74B50` = « si progression = 119 et jus ≥ 1 → `setProgress(120)` ». À la nuit (17:13:52), le jeu
+  appelle `setProgress(120)` : la table aurait donné `0x0F` (Twilight River), **le patch écrit `0x07`** ; gardé dans
+  `single24.sav` (`0x07`, progression 120). **Étape 120 = Louie fait exploser le mur de Garden of Hope et vole la
+  nourriture** (scène vue par l'utilisateur au début du jour 24, **jus mis à 0**) → le mur dépend bien du compteur
+  (mystère d'octobre résolu : 91 → 123 au jour 17). À noter pour le client FINAL : ce vol met le jus à 0.
+  Autre appelant de `GameData::setProgress` (`0x03013424`) : `0x02CBB69C` = commande des scripts d'histoire
+  (n'avance que si la nouvelle valeur est plus grande). Pour le FINAL ensuite : écrire les zones reçues dans la boîte
+  aux lettres (`+0x18`) et lever le bit 1 des drapeaux (pack v3).
+- **2026-11-06 (17:30)** — Partie de l'utilisateur **remise** (compte Cemu 1 = sauvegarde d'après le boss final du
+  03/10 12:39, jour 28 ; état du test gardé dans `backups/save_1012be00_2026-11-06_1718_avant_restauration_compte1` ;
+  compte 2 non touché). **Point 17 (Oignons), analyse du code** : `GameData` (mode Histoire si `+0x44` = 0) —
+  `isDiscovered(type)` `0x03011D64` (bit `1 << type` de `état+0xA4`), `setUnite(type, on)` `0x03011F08` et
+  `isUnite(type)` `0x030120DC` (bit de `état+0x908`), `setUniteByte` `0x0301223C`. **Fusion des Oignons**
+  (`0x02D5D650`–`0x02D5D760`, au chargement de la journée) : pour chaque type découvert et pas encore fusionné, fusion
+  (`setUnite` + événement `0x030132D0` sauf rouge), mais seulement si l'histoire est assez avancée : jaune à partir de
+  la progression 80, ailé 104, bleu 123. `setUnite` n'a que cet appelant ; `isUnite` en a ~30 (menu de l'Oignon,
+  équipes…). Prochain essai proposé : Oignon « fusionné » sans être « découvert » (l'Oignon de l'histoire
+  disparaît-il ? le type est-il utilisable ?) → si oui, le client pourrait cacher tous les Oignons de couleur sans patch.
+- **2026-11-06 (17:45)** — **Point 17, premier essai** (compte 1, jour 2 rejoué, rien sauvegardé) : Oignon roc mis
+  « fusionné » seul (`état+0x908` `0x08` → `0x88`) → **la colonne roc apparaît** dans le menu de l'Oignon et **l'Oignon
+  roc reste dans sa grotte** → « fusionné » seul ne cache pas l'Oignon et débloque le type : il faut un patch. Notes du
+  jour 2 relevées (C n° 9 = découverte de l'Oignon roc, A n° 17 = note sur les Pikmin roc ; tableau dans
+  `beta/DECOUVERTES.md`). **Patch préparé (pack bêta v9, boîte aux lettres v4)** : dans la fonction de l'Oignon
+  `0x02797CB8`, les appels « découvert » (`0x02797D54`) et « fusionné » (`0x02797D7C`) répondent « oui » pour un type
+  de couleur absent du masque `+0x1C` quand le bit 2 des drapeaux est levé ; les vrais drapeaux ne changent pas.
+  Outil : `beta/tools/beta_test.py onionlock 0x08|off`. Essai en jeu à faire (jour 2, Oignon roc).
+- **2026-11-06 (17:44)** — **Point 17 : patch des Oignons validé en partie** (pack bêta v9, jour 2 rejoué, masquage
+  actif avec rouges seuls ; sauvegarde avant : `backups/save_1012be00_2026-11-06_1738_avant_test_oignon_cache_jour2`).
+  Résultats (utilisateur + surveillance) : **l'Oignon roc n'est plus dans la grotte** ✅, **pas de colonne roc** ✅,
+  drapeaux « découvert / fusionné » inchangés (`0x08` / `0x08`) ✅, pas de plantage. Mais la **scène qui présente les
+  Pikmin roc et le tutoriel « libérer leur Oignon » se jouent quand même** (étape d'histoire 30 → 40 → 41 à 17:43,
+  déclenchée par l'histoire, pas par l'Oignon). Notes de ce rejeu : A n° 1 (17:39:53), A n° 13 (17:41:10),
+  B n° 29 (17:42:14) ; « Pikmin-ology 14 » en fait partie (sans doute A n° 13 : numéro = bit + 1, à confirmer).
+- **2026-11-06 (17:50)** — **Décision de l'utilisateur : couper aussi les scènes « nouveaux Pikmin »** (présentation
+  du type + tutoriel « libérer leur Oignon ») quand l'Oignon est caché. Elles viennent des scripts d'histoire (la
+  progression passe 30 → 40 → 41 pendant la scène roc). Méthode : stub GDB de Cemu (outils FINAL `tools/gdb_session.py`
+  / `gdb_ctl.py`, utilisés tels quels) avec un point d'arrêt sur `setProgress` (`0x03007548`) pendant la scène roc du
+  jour 2, pour remonter la pile jusqu'au script / à la scène, puis patch qui saute la scène sans bloquer l'avancement
+  de l'histoire.
+- **2026-11-06 (18:15)** — **Scènes « nouveaux Pikmin » (roc), relevés** (jour 2 rejoué, Oignon roc caché ; débogueur :
+  écritures de la progression faites par les scripts d'histoire via `0x02CBB69C`, piles relevées). Les étapes 31/40/41
+  viennent de l'arrivée et de l'**entrée de la grotte**, pas de la scène. Après le monstre, la scène des rocs puis une
+  **scène de la base vide** (l'Oignon roc devrait la rejoindre) **reste bloquée** (« bug du jeu », capture de
+  l'utilisateur). Les 4 bits `état+0x2A62` `0x11` / `+0x2A63` `0x60` allumés à l'avance **ne suppriment pas** la scène.
+  Drapeaux d'histoire du jour 2 naturel (`single2` → `single3`, fichier = mémoire − 0x1789) : `+0x264E` `0x22`,
+  `+0x264F` `0xAF`, `+0x26CF` `0x08`, `+0x26D0` `0x30`, `+0x26D3` `0x04`, `+0x26DB` `0x02`. Pendant le rejeu, avant la
+  scène : `+0x264F` `0xAF` (grotte, monstre), `+0x26D0` `0x10`, puis **`+0x264E` `0x02` au début de la scène des rocs**.
+  Prochain essai : allumer à l'avance les drapeaux de la suite (`+0x264E` `0x22`, `+0x26CF` `0x08`, `+0x26D0` `0x20`,
+  `+0x26D3` `0x04`, `+0x26DB` `0x02`).
+- **2026-11-06 (18:35)** — **Scène des rocs coupée sans patch** (jour 2 rejoué, Oignon roc caché) : en allumant à
+  l'avance **`état+0x264E` bit `0x02`** (drapeau allumé au début de la scène des rocs) — plus `+0x264F` `0x80`, sans
+  effet visible (le monstre est toujours là) —, **plus aucune scène ni blocage** après le monstre, progression normale
+  (41), et **la fraise est comptée** (1 fruit, jus 2 → 3, scène de la fraise jouée). ⚠ L'essai précédent avec tous les
+  drapeaux du jour 2 naturel (`+0x264E` `0x22`, `+0x26CF` `0x08`, `+0x26D0` `0x20`, `+0x26D3` `0x04`, `+0x26DB` `0x02`)
+  avait **empêché le comptage de la fraise** (étape « premier fruit » sautée) : n'allumer que le strict nécessaire.
+  Reste : **le monstre libère toujours 6 Pikmin roc utilisables** (nombre donné par l'utilisateur) → patch à faire (Pikmin d'un type non reçu créés en
+  rouges ?) ; mêmes relevés à faire pour jaune, ailé, bleu. ⚠ Une fin de journée 2 (18:24) a réécrit les sauvegardes
+  du compte 1 à partir du jour 3 : remettre la partie d'après le boss final à la fin des essais.
+- **2026-11-06 (soir)** — **Intégration FINAL des correctifs BÊTA** (demande « À INTÉGRER » du 2026-11-06, points 1–3) :
+  - Pack `Pikmin3_Archipelago` **version 9**, boîte aux lettres **version 4** (`CodeCaveSize` 0x140) : blocs `_apZoneGate`
+    (`0x03007638`) et `_apOnionDiscovered` / `_apOnionMerged` (`0x02797D54`, `0x02797D7C`) recopiés de la bêta ; drapeaux
+    bit 1 (zones imposées, `+0x18`) et bit 2 (Oignons cachés, `+0x1C`). Pack copié dans `%APPDATA%\Cemu\graphicPacks`.
+  - `memory_map.py` : `MAILBOX_VERSION = 4` (versions 2–4 acceptées), constantes des drapeaux, `STORY_FLAG_SKIP_ROCK_SCENE
+    = (0x264E, 0x02)`. `game_interface.py` : `write_mailbox` garde les bits 1 et 2, `write_zone_lock`,
+    `write_onion_lock`, `skip_rock_scene`. `client.py` : `apply_zones` lève le blocage de l'histoire (en plus de la
+    correction directe) ; nouvelle `apply_onion_lock` (seulement si « Progressive Pikmin » est activé) : masque = rouge + types reçus,
+    scène des rocs coupée tant que le roc n'est pas reçu.
+  - **Pas encore fait** : essai en vraie partie ; le monstre de la grotte libère toujours 6 Pikmin roc (point 4 BÊTA) ;
+    jaune / ailé / bleu ; passer « Progressive Pikmin » en progression logique. Le vol de jus de l'étape 120 (jus à 0) n'est
+    pas géré (le mode « safe » remonte le jus).
+  - ⚠ **Tests AP non relancés** : l'environnement de test (clone AP + venv du dossier temporaire) a disparu ; seuls
+    la compilation et un essai de la boîte aux lettres sur fausse mémoire (drapeaux 7, zones, types, versions) ont été faits.
+    Apworld + kit reconstruits (zip Python, mêmes fichiers qu'avant) et copiés dans `custom_worlds`.
+- **2026-11-06 (18:45)** — Essai de capture de la création des 6 Pikmin roc (débogueur, surveillance en écriture du
+  compteur de terrain `[0x103E288C]+0xEE8`) : **aucun arrêt**, et le compteur est resté à 34 malgré le combat et les
+  6 rocs (sortie des rocs sans scène ✅). Piste à retenter (voir l'entrée de 18:50) ;
+  essayer une surveillance sur la liste des Pikmin du gestionnaire, ou chercher la création par l'analyse du code.
+  Débogueur débranché, rien d'écrit dans la partie pendant cet essai (à part masquage + `+0x264E` `0x02`).
+- **2026-11-06 (nuit)** — ⚠ **Bug : Cemu affichait « Unsupported version » pour les deux packs** : le champ `version` de
+  `rules.txt` est la version du *format* de graphic pack (Cemu 2.6 accepte au plus 7), pas notre version. Mis à 7 dans
+  FINAL **et** BÊTA (rules.txt) et dans les copies de `%APPDATA%\Cemu\graphicPacks`. Pour suivre nos versions, utiliser un
+  commentaire dans `patches.txt`, jamais `version`. Ajout du module de journal de session (`client/session_log.py`) et
+  passage à l'APWorld 1.1.0 (non testé : environnement de test AP à recréer).
+- **2026-11-06 (23:10)** — **Première vraie partie (archipelago.gg, partie neuve)** — journal de session
+  `C:\ProgramData\Archipelago\logs\Pikmin3_Test\session_2026-11-06_230258`. Constat : **9 checks « Tutorial Note 1–9 »
+  partis d'un coup** au démarrage du jour 1 (23:04:55) : le jeu donne **9 notes de la catégorie C** au début d'une
+  partie neuve (`+0x2801` `0x01`, `+0x2802` `0x80`, `+0x2803` `0xEF`, avec `+0x4F` 0 → 10). Corrigé (APWorld 1.1.0) :
+  `STARTING_NOTE_MASK_C` ; le client ne compte plus ces 9 bits, `tutorial_note_count` max 54, la logique décale de 9.
+  Autre relevé : au même moment `OpenAreaFlag` `0x01` → `0x04` (zone de départ du jour 1 = bit `0x04` ?), non imposé
+  avant le jour 2 (`ZONE_LOCK_FIRST_DAY`). Aucune erreur, 0 item reçu en 6 min. Tests AP non relancés.
+- **2026-11-06 (18:50)** — Précision de l'utilisateur (sa partie officielle, sans essai) : en récupérant les Pikmin roc
+  du monstre, le nombre de Pikmin sur le terrain passe **de 24 à 30** (+6). Le compteur de terrain bouge donc bien à
+  l'arrivée des rocs ; dans l'essai de 18:45, la surveillance n'a rien vu (pertes pendant le combat ? surveillance
+  posée trop tard ?). La piste « surveiller `[0x103E288C]+0xEE8` à la mort du monstre » reste à retenter, en posant
+  la surveillance avant le combat.
+- **2026-11-07** — Décision de l'utilisateur notée : les 6 Pikmin roc du monstre restent (voir « Décisions »). Fin de la recherche sur leur création.
+- **2026-11-08** — **Bug : jus reçus perdus (AP +8,5, jeu à 1)**. Cause (journal de session du 08/11 11:17) : 7 items donnés
+  au jour 1 (jus 3 → 8), puis le jeu passe du jour 1 au **jour 3** en 9 s et le jus retombe à 1,5 : c'était le chargement
+  d'une sauvegarde du jour 3 écrite avant ces items ; le client y voyait « 2 nuits passées » et ne redonnait rien.
+  Corrigé dans le client : (1) un saut de plusieurs jours vers un jour déjà connu = rechargement → items redonnés depuis
+  `day_start_index` ; (2) partie illisible ≥ 3 s (menu / écran titre) puis de retour = rechargement possible → items du jour
+  redonnés (`game_restarted`). Limite : un risque de double don si le menu ne rechargeait rien. Tests AP non relancés.

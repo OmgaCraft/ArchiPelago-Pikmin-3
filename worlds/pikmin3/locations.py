@@ -20,7 +20,7 @@ SECRET_MEMO_BASE = 4200      # « Secret Memo N » -> 4200 + N
 POPULATION_BASE = 5000       # « Population P » -> 5000 + P (P multiple de 10)
 
 # Nombres relevés sur une partie terminée (sauvegarde du jour 28) ; Secret Memos : 10 d'après les guides.
-MAX_TUTORIAL_NOTES = 63
+MAX_TUTORIAL_NOTES = 63 - memory_map.STARTING_TUTORIAL_NOTES  # 54 : 63 au total, dont 9 données au départ
 MAX_OLIMAR_NOTES = 15
 MAX_SECRET_MEMOS = 10
 POPULATION_MILESTONE_MAX = 1000
@@ -143,7 +143,7 @@ KEY_ITEM_LOCATIONS = [
     for bit in sorted(KEY_ITEM_REQUIRED_LIMIT)
 ]
 TUTORIAL_NOTE_LOCATIONS = [
-    LocationData(f"Tutorial Note {n}", TUTORIAL_NOTE_BASE + n, *note_requirements(n, TUTORIAL_NOTE_STEPS))
+    LocationData(f"Tutorial Note {n}", TUTORIAL_NOTE_BASE + n, *note_requirements(n + memory_map.STARTING_TUTORIAL_NOTES, TUTORIAL_NOTE_STEPS))
     for n in range(1, MAX_TUTORIAL_NOTES + 1)
 ]
 OLIMAR_NOTE_LOCATIONS = [

@@ -14,6 +14,10 @@ Usage :
                                                             (ouvre / ferme la zone n° 3 = bit 0x08 de OpenAreaFlag ;
                                                              sauvegarde la partie dans backups/ avant d'écrire)
     py -3.13 beta/tools/beta_test.py backup etiquette       (copie la sauvegarde du jeu dans backups/)
+    py -3.13 beta/tools/beta_test.py zonelock 0x07|off      (pack bêta v3 : l'histoire n'ouvre plus de zone ; quand le
+                                                             jeu recalcule les zones, il écrit 0x07 à la place)
+    py -3.13 beta/tools/beta_test.py onionlock 0x08|off     (pack bêta v4 : Oignons de couleur de l'histoire cachés
+                                                             pour les types absents du masque, rouge = 0x08)
 """
 
 import argparse
@@ -113,6 +117,10 @@ def main():
     p.add_argument("--no-backup", action="store_true")
     p = sub.add_parser("backup")
     p.add_argument("label")
+    p = sub.add_parser("zonelock")
+    p.add_argument("value", help="zones autorisées (ex. 0x07) ou off")
+    p = sub.add_parser("onionlock")
+    p.add_argument("value", help="types de Pikmin autorisés (ex. 0x08 = rouges seuls) ou off")
     args = parser.parse_args()
 
     if args.command == "backup":
@@ -120,6 +128,36 @@ def main():
         return
 
     mem = connect()
+    if args.command == "onionlock":
+        try:
+            address = gi.find_mailbox(mem)
+            if address is None:
+                sys.exit("Boîte aux lettres introuvable : le pack Archipelago Beta est-il actif ?")
+            if not gi.onion_lock_supported(mem, address):
+                sys.exit("Pack bêta trop ancien (version < 4) : installer la version 4 puis relancer le jeu.")
+            gi.write_onion_lock(mem, address, None if args.value == "off" else int(args.value, 0))
+            flags = mem.read_u32(address + mm.MAILBOX_FLAGS_OFFSET)
+            allowed = mem.read_u32(address + mm.MAILBOX_ALLOWED_TYPES_OFFSET)
+            print(f"{time.strftime('%H:%M:%S')} boîte aux lettres 0x{address:08X} : Oignons cachés "
+                  f"{'OUI' if flags & mm.MAILBOX_FLAG_HIDE_ONIONS else 'non'}, types autorisés 0x{allowed:02X}")
+        finally:
+            mem.close()
+        return
+    if args.command == "zonelock":
+        try:
+            address = gi.find_mailbox(mem)
+            if address is None:
+                sys.exit("Boîte aux lettres introuvable : le pack Archipelago Beta est-il actif ?")
+            if not gi.zone_lock_supported(mem, address):
+                sys.exit("Pack bêta trop ancien (version 2) : installer la version 3 puis relancer le jeu.")
+            gi.write_zone_lock(mem, address, None if args.value == "off" else int(args.value, 0))
+            flags = mem.read_u32(address + mm.MAILBOX_FLAGS_OFFSET)
+            allowed = mem.read_u32(address + mm.MAILBOX_ALLOWED_ZONES_OFFSET)
+            print(f"{time.strftime('%H:%M:%S')} boîte aux lettres 0x{address:08X} : zones imposées "
+                  f"{'OUI' if flags & mm.MAILBOX_FLAG_LOCK_ZONES else 'non'}, zones autorisées 0x{allowed:02X}")
+        finally:
+            mem.close()
+        return
     try:
         snap = snapshot_or_exit(mem)
         stamp = time.strftime("%H:%M:%S")

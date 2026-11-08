@@ -81,11 +81,11 @@ class NoteChecks(DefaultOnToggle):
 
 
 class TutorialNoteCount(Range):
-    """Nombre de notes de conseils qui sont des checks (63 relevées sur une partie terminée)."""
+    """Nombre de notes de conseils qui sont des checks (54 au maximum : 63 relevées sur une partie terminée, dont 9 données au départ)."""
 
     display_name = "Tutorial Note Count"
     range_start = 1
-    range_end = 63
+    range_end = 54
     default = 30
 
 

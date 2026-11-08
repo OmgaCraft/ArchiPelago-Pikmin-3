@@ -68,7 +68,7 @@ class TestNotesMemosAndPikminTypes(Pikmin3TestBase):
         "progressive_pikmin_limit": False,
         "goal": "fruits",
         "fruits_required": 10,
-        "tutorial_note_count": 63,
+        "tutorial_note_count": 54,
         "olimar_note_count": 15,
         "secret_memo_count": 10,
         "progressive_pikmin": True,
@@ -92,7 +92,7 @@ class TestNotesMemosAndPikminTypes(Pikmin3TestBase):
         self.assertFalse(self.can_reach_location("Tutorial Note 52"))  # au-delà : Formidable Oak
         self.assertFalse(self.can_reach_location("Secret Memo 1"))
         self.collect(zones[2:])
-        self.assertTrue(self.can_reach_location("Tutorial Note 63"))
+        self.assertTrue(self.can_reach_location("Tutorial Note 54"))
         self.assertTrue(self.can_reach_location("Olimar Note 15"))
         self.assertTrue(self.can_reach_location("Secret Memo 10"))
 

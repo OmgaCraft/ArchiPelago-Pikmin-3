@@ -5,27 +5,33 @@
 # Boite aux lettres (code cave, adresse 0x01800000 d'apres le log de Cemu) :
 #   +0x00  "P3AP"   signature
 #   +0x04  "MBOX"   signature
-#   +0x08  version du protocole (2)
-#   +0x0C  drapeaux ecrits par le client : bit 0 = supprimer le jus des fruits presses
+#   +0x08  version du protocole (4)
+#   +0x0C  drapeaux ecrits par le client : bit 0 = supprimer le jus des fruits presses,
+#          bit 1 = zones imposees (l'histoire n'ouvre plus de zone), bit 2 = Oignons de couleur caches
 #   +0x10  limite de Pikmin sur le terrain ecrite par le client (100 par defaut)
+#   +0x14  marqueur ecrit par le client
+#   +0x18  zones autorisees (bit n = zone n), utilise si le bit 1 des drapeaux est leve
+#   +0x1C  types de Pikmin autorises (bit n = type n, rouge = 0x08), utilise si le bit 2 est leve
 # Sans client, drapeaux = 0 et limite = 100 : le jeu se comporte normalement.
 
 [Pikmin3_Archipelago_EUR_v1]
 moduleMatches = 0x838BE11A
 
-CodeCaveSize = 0xA0
+CodeCaveSize = 0x140
 
 _apMailbox = 0x00000000
 0x00000000 = .int 1345536336   # 0x50334150 = "P3AP"
 0x00000004 = .int 1296191320   # 0x4D424F58 = "MBOX"
-0x00000008 = .int 2            # version du protocole
+0x00000008 = .int 4            # version du protocole
 _apFlags = 0x0000000C
 0x0000000C = .int 0            # bit 0 : pas de jus pour les fruits presses
 _apPikminLimit = 0x00000010
 0x00000010 = .int 100          # limite de Pikmin (terrain + pousses)
 0x00000014 = .int 0
-0x00000018 = .int 0
-0x0000001C = .int 0
+_apAllowedZones = 0x00000018
+0x00000018 = .int 0            # zones autorisees (bit n = zone n)
+_apAllowedTypes = 0x0000001C
+0x0000001C = .int 0            # types de Pikmin autorises (bit n = type n)
 0x00000020 = .int 0
 0x00000024 = .int 0
 0x00000028 = .int 0
@@ -73,6 +79,70 @@ _apLimitLoadR30 = 0x00000090
 0x00000094 = lwz r30, _apPikminLimit@l(r30)
 0x00000098 = blr
 
+# --- Zones : l'histoire n'ouvre plus de zone quand le client impose les zones ---
+# setProgress (0x03007548) recalcule OpenAreaFlag (etat+0x909 = r3+0x8F5) depuis une table par etape
+# d'histoire (0x1033F2E4, 5 octets par etape = progression / 10), puis l'ecrit en 0x03007638.
+# Si le bit 1 des drapeaux est leve, on ecrit les zones autorisees a la place.
+# Fonction feuille : branchement sans lien (ba) pour garder LR, retour par b 0x0300763C.
+_apZoneGate = 0x000000A0
+0x000000A0 = lis r11, _apFlags@ha
+0x000000A4 = lwz r11, _apFlags@l(r11)
+0x000000A8 = andi. r11, r11, 2
+0x000000AC = beq _apZoneStore
+0x000000B0 = lis r11, _apAllowedZones@ha
+0x000000B4 = lwz r12, _apAllowedZones@l(r11)
+_apZoneStore = 0x000000B8
+0x000000B8 = stb r12, 0x8F5(r3)
+0x000000BC = b 0x0300763C
+
+# --- Oignons de couleur : l'Oignon de l'histoire d'un type non autorise reste cache ---
+# Dans la fonction de l'Oignon 0x02797CB8 (type = objet+0x6D4), le jeu lit "decouvert" (0x03011D64) puis
+# "fusionne" (0x030120DC) ; decouvert + fusionne = Oignon de l'histoire absent. Si le bit 2 des drapeaux est
+# leve et que le type n'est pas autorise, on repond "oui" aux deux (r4 pointe sur le type).
+# Les vrais drapeaux ne changent pas : pas de fusion, pas de colonne dans le menu de l'Oignon.
+_apOnionTypeCheck = 0x000000C0
+0x000000C0 = lis r12, _apFlags@ha
+0x000000C4 = lwz r12, _apFlags@l(r12)
+0x000000C8 = andi. r12, r12, 4
+0x000000CC = beq _apOnionAllow
+0x000000D0 = lwz r11, 0(r4)
+0x000000D4 = cmplwi r11, 7
+0x000000D8 = bgt _apOnionAllow
+0x000000DC = li r12, 1
+0x000000E0 = slw r12, r12, r11
+0x000000E4 = andi. r11, r12, 0xE4
+0x000000E8 = beq _apOnionAllow
+0x000000EC = lis r11, _apAllowedTypes@ha
+0x000000F0 = lwz r11, _apAllowedTypes@l(r11)
+0x000000F4 = and. r12, r12, r11
+0x000000F8 = blr
+_apOnionAllow = 0x000000FC
+0x000000FC = li r12, 1
+0x00000100 = cmpwi r12, 0
+0x00000104 = blr
+# Resultat dans cr0 : EQ = type de couleur non autorise (Oignon cache), NE = appel d'origine.
+# (types de couleur = 0xE4 : bleu 2, jaune 5, aile 6, roc 7 ; rouge et autres jamais caches)
+# Remplace "bl 0x03011D64" : cr0 = EQ si le type est cache (on repond 1), sinon appel d'origine.
+_apOnionDiscovered = 0x00000108
+0x00000108 = mflr r10
+0x0000010C = bl _apOnionTypeCheck
+0x00000110 = mtlr r10
+0x00000114 = bne _apOnionDiscoveredCall
+0x00000118 = li r3, 1
+0x0000011C = blr
+_apOnionDiscoveredCall = 0x00000120
+0x00000120 = b 0x03011D64
+# Remplace "bl 0x030120DC" (fusionne).
+_apOnionMerged = 0x00000124
+0x00000124 = mflr r10
+0x00000128 = bl _apOnionTypeCheck
+0x0000012C = mtlr r10
+0x00000130 = bne _apOnionMergedCall
+0x00000134 = li r3, 1
+0x00000138 = blr
+_apOnionMergedCall = 0x0000013C
+0x0000013C = b 0x030120DC
+
 # --- Points de patch dans le code du jeu ---
 0x02C55A78 = bla _apAddJuiceGate   # pressoir : +1 bouteille (0x02C55A4C)
 0x02C55868 = bla _apAddJuiceGate   # pressoir : reste fractionnaire (0x02C5583C)
@@ -80,3 +150,6 @@ _apLimitLoadR30 = 0x00000090
 0x027953A4 = bla _apLimitCompare   # "terrain plein ?" (0x02795378), hors Bingo
 0x02853BE8 = bla _apLimitCompare   # variante "terrain seul" (0x02853BA8)
 0x02CD19A0 = bla _apLimitLoadR30   # places disponibles, hors mode a 50 (fonction 0x02CD0B50)
+0x03007638 = ba _apZoneGate       # setProgress : ecriture d'OpenAreaFlag (stb r12, 0x8F5(r3))
+0x02797D54 = bla _apOnionDiscovered # Oignon (0x02797CB8) : bl 0x03011D64 (decouvert)
+0x02797D7C = bla _apOnionMerged     # Oignon (0x02797CB8) : bl 0x030120DC (fusionne)

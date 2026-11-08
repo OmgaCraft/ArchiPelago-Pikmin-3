@@ -118,6 +118,10 @@ NOTE_CATEGORY_COUNT = 7          # A à G (E jamais vue allumée)
 STATE_NOTE_BADGE_CATEGORY = 0x28A3  # ✅ u8 (information, pas utilisé par le client)
 STATE_NOTE_BADGE_NUMBER = 0x28A7    # ✅ u8
 # Regroupements observés (notes annoncées par l'utilisateur, jours 12–26) :
+# ✅ Le jeu donne 9 notes de la catégorie C au début d'une partie neuve (journal de session du 2026-11-06, début du jour 1) :
+# octets +0x2801 = 0x01, +0x2802 = 0x80, +0x2803 = 0xEF. Elles ne comptent pas comme des checks.
+STARTING_TUTORIAL_NOTES = 9
+STARTING_NOTE_MASK_C = {1: 0x01, 2: 0x80, 3: 0xEF}  # décalage dans la catégorie C -> bits donnés au départ
 TUTORIAL_NOTE_CATEGORIES = (0, 1, 2)  # A, B, C : « notes tuto » (Pikmin-ology et autres conseils)
 OLIMAR_NOTE_CATEGORIES = (3, 5)       # D, F : notes d'Olimar (F reçoit aussi des notes données par l'histoire)
 SECRET_MEMO_CATEGORIES = (6,)         # G : Secret Memos (« Secret Memo 3 » = bit 8)
@@ -138,10 +142,18 @@ MAILBOX_ADDRESS = 0x01800000     # ✅ début de la zone des code caves (log de 
 # Zone fouillée si d'autres packs avec code cave sont actifs (la boîte aux lettres est alors plus loin).
 MAILBOX_SEARCH_SIZE = 0x10000
 MAILBOX_SIGNATURE = b"P3APMBOX"
-MAILBOX_VERSION = 2
+MAILBOX_VERSION = 4              # 3 : zones imposées ; 4 : Oignons de couleur cachés
+MAILBOX_MIN_VERSION = 2          # un pack de version 2 reste accepté (sans zones imposées ni Oignons cachés)
 MAILBOX_VERSION_OFFSET = 0x08    # u32
 MAILBOX_FLAGS_OFFSET = 0x0C      # u32 : bit 0 = supprimer le jus des fruits pressés
 MAILBOX_FLAG_NO_FRUIT_JUICE = 0x1
+MAILBOX_FLAG_LOCK_ZONES = 0x2       # l'histoire n'ouvre plus de zone : setProgress écrit les zones autorisées
+MAILBOX_ALLOWED_ZONES_OFFSET = 0x18 # u32 : zones autorisées (bit n = zone n), pack version 3
+MAILBOX_FLAG_HIDE_ONIONS = 0x4      # Oignons de couleur de l'histoire cachés pour les types non autorisés
+MAILBOX_ALLOWED_TYPES_OFFSET = 0x1C # u32 : types de Pikmin autorisés (bit n = type n), pack version 4
+# Scène « nouveaux Pikmin roc » (jour 2) : allumer ce drapeau à l'avance la coupe sans bloquer l'histoire
+# (validé en jeu par la BÊTA le 2026-11-06). Ne PAS allumer les autres drapeaux du jour 2 : la 1re fraise ne compterait plus.
+STORY_FLAG_SKIP_ROCK_SCENE = (0x264E, 0x02)
 MAILBOX_PIKMIN_LIMIT_OFFSET = 0x10  # u32 : limite de Pikmin sur le terrain (100 par défaut)
 # u32 écrit par le client (jamais lu par le jeu). Le code cave est réinitialisé à 0 à chaque
 # lancement du jeu : un marqueur à 0 signifie que la partie vient d'être rechargée depuis la sauvegarde.

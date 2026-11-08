@@ -156,10 +156,15 @@ MAILBOX_ADDRESS = 0x01800000     # ✅ début de la zone des code caves (log de 
 MAILBOX_SEARCH_SIZE = 0x10000
 # BÊTA : signature différente du pack FINAL (« P3APMBOX »), pour que chaque client ne reconnaisse que son pack.
 MAILBOX_SIGNATURE = b"P3APBETA"
-MAILBOX_VERSION = 2
+MAILBOX_VERSION = 4              # 3 : zones imposées ; 4 : Oignons de couleur cachés
+MAILBOX_MIN_VERSION = 2          # le pack de version 2 reste accepté (sans zones imposées)
 MAILBOX_VERSION_OFFSET = 0x08    # u32
 MAILBOX_FLAGS_OFFSET = 0x0C      # u32 : bit 0 = supprimer le jus des fruits pressés
 MAILBOX_FLAG_NO_FRUIT_JUICE = 0x1
+MAILBOX_FLAG_LOCK_ZONES = 0x2       # l'histoire n'ouvre plus de zone : setProgress écrit les zones autorisées
+MAILBOX_ALLOWED_ZONES_OFFSET = 0x18 # u32 : zones autorisées (bit n = zone n), pack version 3
+MAILBOX_FLAG_HIDE_ONIONS = 0x4      # Oignons de couleur de l'histoire cachés pour les types non autorisés
+MAILBOX_ALLOWED_TYPES_OFFSET = 0x1C # u32 : types de Pikmin autorisés (bit n = type n), pack version 4
 MAILBOX_PIKMIN_LIMIT_OFFSET = 0x10  # u32 : limite de Pikmin sur le terrain (100 par défaut)
 # u32 écrit par le client (jamais lu par le jeu). Le code cave est réinitialisé à 0 à chaque
 # lancement du jeu : un marqueur à 0 signifie que la partie vient d'être rechargée depuis la sauvegarde.

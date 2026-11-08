@@ -49,7 +49,11 @@ class GameSnapshot:
 
     @property
     def tutorial_notes(self) -> int:
-        return self.notes_in(mm.TUTORIAL_NOTE_CATEGORIES)
+        total = self.notes_in(mm.TUTORIAL_NOTE_CATEGORIES)
+        category_c = self.note_categories[2]
+        given_at_start = sum(popcount(bytes([category_c[offset] & mask]))
+                             for offset, mask in mm.STARTING_NOTE_MASK_C.items() if offset < len(category_c))
+        return total - given_at_start  # sans les notes données par le jeu au début de la partie
 
     @property
     def olimar_notes(self) -> int:
@@ -119,7 +123,7 @@ def mailbox_valid(mem: CemuMemory, address: int) -> bool:
     try:
         if mem.read(address, len(mm.MAILBOX_SIGNATURE)) != mm.MAILBOX_SIGNATURE:
             return False
-        return mem.read_u32(address + mm.MAILBOX_VERSION_OFFSET) == mm.MAILBOX_VERSION
+        return mm.MAILBOX_MIN_VERSION <= mem.read_u32(address + mm.MAILBOX_VERSION_OFFSET) <= mm.MAILBOX_VERSION
     except MemoryError_:
         return False
 
@@ -147,9 +151,46 @@ def find_mailbox(mem: CemuMemory) -> Optional[int]:
 
 
 def write_mailbox(mem: CemuMemory, address: int, no_fruit_juice: bool, pikmin_limit: int) -> None:
-    flags = mm.MAILBOX_FLAG_NO_FRUIT_JUICE if no_fruit_juice else 0
+    # Les bits des zones imposées et des Oignons cachés sont gérés à part : on les garde tels quels.
+    flags = mem.read_u32(address + mm.MAILBOX_FLAGS_OFFSET) & (mm.MAILBOX_FLAG_LOCK_ZONES | mm.MAILBOX_FLAG_HIDE_ONIONS)
+    if no_fruit_juice:
+        flags |= mm.MAILBOX_FLAG_NO_FRUIT_JUICE
     mem.write_u32(address + mm.MAILBOX_FLAGS_OFFSET, flags)
     mem.write_u32(address + mm.MAILBOX_PIKMIN_LIMIT_OFFSET, max(1, min(mm.FIELD_LIMIT_VANILLA, pikmin_limit)))
+
+
+def zone_lock_supported(mem: CemuMemory, address: int) -> bool:
+    """Vrai si le graphic pack sait imposer les zones (boîte aux lettres version 3 ou plus)."""
+    return mem.read_u32(address + mm.MAILBOX_VERSION_OFFSET) >= 3
+
+
+def write_zone_lock(mem: CemuMemory, address: int, allowed_zones: int) -> None:
+    """Zones imposées : l'histoire n'ouvre plus de zone, seules `allowed_zones` (bit n = zone n) le sont quand le jeu
+    recalcule les zones."""
+    flags = mem.read_u32(address + mm.MAILBOX_FLAGS_OFFSET)
+    mem.write_u32(address + mm.MAILBOX_ALLOWED_ZONES_OFFSET, allowed_zones & 0xFF)
+    mem.write_u32(address + mm.MAILBOX_FLAGS_OFFSET, flags | mm.MAILBOX_FLAG_LOCK_ZONES)
+
+
+def onion_lock_supported(mem: CemuMemory, address: int) -> bool:
+    """Vrai si le graphic pack sait cacher les Oignons de couleur (boîte aux lettres version 4 ou plus)."""
+    return mem.read_u32(address + mm.MAILBOX_VERSION_OFFSET) >= 4
+
+
+def write_onion_lock(mem: CemuMemory, address: int, allowed_types: int) -> None:
+    """Oignons de couleur de l'histoire cachés pour les types absents de `allowed_types` (bit n = type n)."""
+    flags = mem.read_u32(address + mm.MAILBOX_FLAGS_OFFSET)
+    mem.write_u32(address + mm.MAILBOX_ALLOWED_TYPES_OFFSET, allowed_types & 0xFF)
+    mem.write_u32(address + mm.MAILBOX_FLAGS_OFFSET, flags | mm.MAILBOX_FLAG_HIDE_ONIONS)
+
+
+def skip_rock_scene(mem: CemuMemory, snapshot: GameSnapshot) -> None:
+    """Allume à l'avance le drapeau qui coupe la scène « nouveaux Pikmin roc » (Oignon roc caché)."""
+    offset, mask = mm.STORY_FLAG_SKIP_ROCK_SCENE
+    address = snapshot.state_address + offset
+    value = mem.read_u8(address)
+    if not value & mask:
+        mem.write(address, bytes([value | mask]))
 
 
 def consume_game_restart(mem: CemuMemory, address: int) -> bool:

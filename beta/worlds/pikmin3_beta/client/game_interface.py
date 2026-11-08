@@ -125,7 +125,7 @@ def mailbox_valid(mem: CemuMemory, address: int) -> bool:
     try:
         if mem.read(address, len(mm.MAILBOX_SIGNATURE)) != mm.MAILBOX_SIGNATURE:
             return False
-        return mem.read_u32(address + mm.MAILBOX_VERSION_OFFSET) == mm.MAILBOX_VERSION
+        return mm.MAILBOX_MIN_VERSION <= mem.read_u32(address + mm.MAILBOX_VERSION_OFFSET) <= mm.MAILBOX_VERSION
     except MemoryError_:
         return False
 
@@ -153,9 +153,44 @@ def find_mailbox(mem: CemuMemory) -> Optional[int]:
 
 
 def write_mailbox(mem: CemuMemory, address: int, no_fruit_juice: bool, pikmin_limit: int) -> None:
-    flags = mm.MAILBOX_FLAG_NO_FRUIT_JUICE if no_fruit_juice else 0
+    # Les bits des zones imposées et des Oignons cachés sont gérés à part : on les garde tels quels.
+    flags = mem.read_u32(address + mm.MAILBOX_FLAGS_OFFSET) & (mm.MAILBOX_FLAG_LOCK_ZONES | mm.MAILBOX_FLAG_HIDE_ONIONS)
+    if no_fruit_juice:
+        flags |= mm.MAILBOX_FLAG_NO_FRUIT_JUICE
     mem.write_u32(address + mm.MAILBOX_FLAGS_OFFSET, flags)
     mem.write_u32(address + mm.MAILBOX_PIKMIN_LIMIT_OFFSET, max(1, min(mm.FIELD_LIMIT_VANILLA, pikmin_limit)))
+
+
+def zone_lock_supported(mem: CemuMemory, address: int) -> bool:
+    """Vrai si le graphic pack sait imposer les zones (boîte aux lettres version 3 ou plus)."""
+    return mem.read_u32(address + mm.MAILBOX_VERSION_OFFSET) >= 3
+
+
+def write_zone_lock(mem: CemuMemory, address: int, allowed_zones: Optional[int]) -> None:
+    """Zones imposées : l'histoire n'ouvre plus de zone, seules `allowed_zones` (bit n = zone n) le sont quand le jeu
+    recalcule les zones. None : le jeu redevient normal."""
+    flags = mem.read_u32(address + mm.MAILBOX_FLAGS_OFFSET)
+    if allowed_zones is None:
+        mem.write_u32(address + mm.MAILBOX_FLAGS_OFFSET, flags & ~mm.MAILBOX_FLAG_LOCK_ZONES)
+        return
+    mem.write_u32(address + mm.MAILBOX_ALLOWED_ZONES_OFFSET, allowed_zones & 0xFF)
+    mem.write_u32(address + mm.MAILBOX_FLAGS_OFFSET, flags | mm.MAILBOX_FLAG_LOCK_ZONES)
+
+
+def onion_lock_supported(mem: CemuMemory, address: int) -> bool:
+    """Vrai si le graphic pack sait cacher les Oignons de couleur (boîte aux lettres version 4 ou plus)."""
+    return mem.read_u32(address + mm.MAILBOX_VERSION_OFFSET) >= 4
+
+
+def write_onion_lock(mem: CemuMemory, address: int, allowed_types: Optional[int]) -> None:
+    """Oignons de couleur de l'histoire cachés pour les types absents de `allowed_types` (bit n = type n).
+    None : le jeu redevient normal."""
+    flags = mem.read_u32(address + mm.MAILBOX_FLAGS_OFFSET)
+    if allowed_types is None:
+        mem.write_u32(address + mm.MAILBOX_FLAGS_OFFSET, flags & ~mm.MAILBOX_FLAG_HIDE_ONIONS)
+        return
+    mem.write_u32(address + mm.MAILBOX_ALLOWED_TYPES_OFFSET, allowed_types & 0xFF)
+    mem.write_u32(address + mm.MAILBOX_FLAGS_OFFSET, flags | mm.MAILBOX_FLAG_HIDE_ONIONS)
 
 
 def consume_game_restart(mem: CemuMemory, address: int) -> bool:

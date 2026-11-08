@@ -53,5 +53,5 @@ class Pikmin3World(World):
         slot_data["population_milestones"] = locations.population_milestones(
             self.options.population_milestone_step.value, self.options.population_milestone_max.value
         )
-        slot_data["world_version"] = "1.0.0"
+        slot_data["world_version"] = "1.1.0"
         return slot_data

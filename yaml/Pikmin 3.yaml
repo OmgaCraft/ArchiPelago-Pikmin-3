@@ -11,7 +11,7 @@ game: Pikmin 3
 requires:
   version: 0.6.7
   game:
-    Pikmin 3: 1.0.0
+    Pikmin 3: 1.1.0
 
 Pikmin 3:
   # Objectif : « final_boss » (battre le boss final ET presser fruits_required fruits), « fruits » (presser
@@ -29,7 +29,7 @@ Pikmin 3:
   onion_checks: true
   key_item_checks: true
 
-  # Notes du GamePad comme checks : notes de conseils (63 au total) et notes d'Olimar (15 au total).
+  # Notes du GamePad comme checks : notes de conseils (54 au total, sans les 9 données au départ) et notes d'Olimar (15 au total).
   note_checks: true
   tutorial_note_count: 30
   olimar_note_count: 8

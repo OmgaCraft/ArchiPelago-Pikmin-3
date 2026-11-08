@@ -16,6 +16,7 @@ client reprend l'index de ce jour et redonne les items perdus. Commande /resync_
 from __future__ import annotations
 
 import asyncio
+import time
 import traceback
 from typing import Any, Optional
 
@@ -32,10 +33,13 @@ from ..data.game_info import GAME_NAME
 from . import game_interface as gi
 from .cemu_memory import CemuMemory, MemoryError_, find_cemu_pid
 from .graphic_pack import install_graphic_pack, installed_phase0_packs
+from .session_log import SessionLog
 
 SYNC_INTERVAL = 0.5
 CEMU_RETRY_INTERVAL = 5.0
 SAFE_JUICE_FLOOR = 2.0
+UNREADABLE_RELOAD_SECONDS = 3.0  # partie illisible au moins ce temps = menu ou rechargement
+WORLD_VERSION = "1.1.0"
 ITEM_ID_TO_NAME = {code: name for name, code in p3_items.ITEM_NAME_TO_ID.items()}
 
 
@@ -81,6 +85,9 @@ class Pikmin3Context(CommonContext):
         self.cemu_status = "non connecté"
         self.next_cemu_attempt = 0.0
         self.mailbox_address: Optional[int] = None
+        self.warned_old_pack = False
+        self.unreadable_since: Optional[float] = None
+        self.session_log: Optional[SessionLog] = None
         self.warned_no_pack = False
         self.slot_data: dict[str, Any] = {}
         self.sync_task: Optional[asyncio.Task[None]] = None
@@ -211,6 +218,7 @@ def lose_cemu(ctx: Pikmin3Context, reason: str) -> None:
     ctx.memory = None
     ctx.mailbox_address = None
     ctx.session_day = None
+    ctx.unreadable_since = None
     ctx.last_snapshot = None
     ctx.cemu_status = f"déconnecté ({reason})"
     logger.info(f"Cemu : {ctx.cemu_status}")
@@ -263,6 +271,15 @@ async def handle_day(ctx: Pikmin3Context, snap: gi.GameSnapshot) -> None:
             logger.info(f"Jour {snap.day} rechargé : les items reçus depuis ce jour seront redonnés.")
         ctx.session_day = snap.day
         ctx.day_start_index.setdefault(day_key, ctx.applied_index)
+        changed = True
+    elif snap.day > ctx.session_day + 1 and day_key in ctx.day_start_index             and ctx.day_start_index[day_key] < ctx.applied_index:
+        # Saut de plusieurs jours d'un coup = chargement d'une sauvegarde plus avancée (écrite avant certains items) :
+        # on redonne les items reçus depuis le début de ce jour.
+        ctx.applied_index = ctx.day_start_index[day_key]
+        ctx.session_day = snap.day
+        logger.info(f"Jour {snap.day} chargé depuis une sauvegarde : les items reçus depuis ce jour seront redonnés.")
+        if ctx.session_log is not None:
+            ctx.session_log.event("reload_forward", day=snap.day, applied_index=ctx.applied_index)
         changed = True
     elif snap.day > ctx.session_day:
         nights = snap.day - ctx.session_day
@@ -334,7 +351,11 @@ async def give_items(ctx: Pikmin3Context, snap: gi.GameSnapshot) -> None:
     while ctx.applied_index < len(received):
         item = received[ctx.applied_index]
         name = ITEM_ID_TO_NAME.get(item.item, f"#{item.item}")
-        logger.info(f"Item reçu : {name} ({apply_item(ctx, snap, name)})")
+        description = apply_item(ctx, snap, name)
+        logger.info(f"Item reçu : {name} ({description})")
+        if ctx.session_log is not None:
+            ctx.session_log.counters["items"] += 1
+            ctx.session_log.event("item", name=name, index=ctx.applied_index, result=description)
         ctx.applied_index += 1
     await ctx.save_item_tracking()
 
@@ -344,11 +365,33 @@ def apply_zones(ctx: Pikmin3Context, snap: gi.GameSnapshot) -> None:
     ouvre trop tôt. Refait à chaque passage : résiste aux rechargements et au recalcul du jeu."""
     if not ctx.option("progressive_zones", False) or snap.day < mm.ZONE_LOCK_FIRST_DAY:
         return
-    opened, closed = gi.set_zones(ctx.memory, snap, gi.allowed_zone_bits(ctx.zone_items()))
+    allowed = gi.allowed_zone_bits(ctx.zone_items())
+    if ctx.mailbox_address is not None and gi.zone_lock_supported(ctx.memory, ctx.mailbox_address):
+        # Le graphic pack empêche l'histoire d'ouvrir une zone ; set_zones ci-dessous règle le cas déjà ouvert.
+        gi.write_zone_lock(ctx.memory, ctx.mailbox_address, allowed)
+    opened, closed = gi.set_zones(ctx.memory, snap, allowed)
     if opened:
         logger.info(f"Zone(s) ouverte(s) sur la carte du vaisseau : {gi.zone_names(opened)}.")
     if closed:
         logger.info(f"Zone(s) refermée(s) en attendant l'item « Progressive Zone » : {gi.zone_names(closed)}.")
+
+
+def apply_onion_lock(ctx: Pikmin3Context, snap: gi.GameSnapshot) -> None:
+    """« Progressive Pikmin » : les Oignons de couleur de l'histoire restent cachés tant que le type n'est pas reçu
+    (rouge toujours permis), et la scène des Pikmin roc est coupée tant que le roc n'est pas reçu."""
+    if not ctx.option("progressive_pikmin", False):
+        return
+    received = mm.PROGRESSIVE_PIKMIN_TYPES[:ctx.pikmin_type_items()]
+    if ctx.mailbox_address is not None and gi.onion_lock_supported(ctx.memory, ctx.mailbox_address):
+        allowed = mm.ONION_SLOTS[mm.RED_SLOT][1]
+        for pikmin_type in received:
+            allowed |= mm.ONION_SLOTS[pikmin_type][1]
+        gi.write_onion_lock(ctx.memory, ctx.mailbox_address, allowed)
+    elif not ctx.warned_old_pack:
+        logger.warning("Graphic pack trop ancien pour cacher les Oignons de couleur : /install_pack, puis relancez Cemu.")
+        ctx.warned_old_pack = True
+    if mm.PROGRESSIVE_PIKMIN_TYPES[0] not in received:
+        gi.skip_rock_scene(ctx.memory, snap)
 
 
 def checked_location_ids(ctx: Pikmin3Context, snap: gi.GameSnapshot) -> set[int]:
@@ -400,22 +443,41 @@ async def sync_once(ctx: Pikmin3Context) -> None:
     snap = gi.read_snapshot(ctx.memory)
     ctx.last_snapshot = snap
     if snap is None:
+        if ctx.unreadable_since is None:
+            ctx.unreadable_since = time.monotonic()
         return
+    if ctx.unreadable_since is not None:
+        # Retour d'un menu / écran titre : si la partie a été rechargée depuis la sauvegarde, les items donnés
+        # depuis le début du jour sont perdus (jus, sprays…) → on les redonne.
+        if time.monotonic() - ctx.unreadable_since >= UNREADABLE_RELOAD_SECONDS:
+            ctx.game_restarted = True
+            logger.info("Partie rechargée (retour du menu) : les items du jour en cours seront redonnés.")
+        ctx.unreadable_since = None
+
+    if ctx.session_log is None:
+        ctx.session_log = SessionLog(str(ctx.auth or "slot"))
+        ctx.session_log.write_info(WORLD_VERSION, ctx.slot_data)
+        logger.info(f"Journal de session : {ctx.session_log.directory}")
+    ctx.session_log.observe(ctx, snap)
 
     await handle_day(ctx, snap)
     await give_items(ctx, snap)
     apply_zones(ctx, snap)
+    apply_onion_lock(ctx, snap)
 
     new_checks = checked_location_ids(ctx, snap) - ctx.locations_checked
     if new_checks:
         sent = await ctx.check_locations(new_checks)
         ctx.locations_checked |= new_checks
+        ctx.session_log.counters["checks"] += len(new_checks)
+        ctx.session_log.event("checks", ids=sorted(new_checks), sent=len(sent))
         if sent:
             logger.info(f"{len(sent)} check(s) envoyé(s).")
 
     if not ctx.finished_game and goal_reached(ctx, snap):
         await ctx.send_msgs([{"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL}])
         ctx.finished_game = True
+        ctx.session_log.event("goal_reached")
         logger.info("Objectif atteint !")
 
 
@@ -433,6 +495,8 @@ async def game_sync_task(ctx: Pikmin3Context) -> None:
             lose_cemu(ctx, str(error))
         except Exception:
             logger.error(traceback.format_exc())
+            if ctx.session_log is not None:
+                ctx.session_log.event("error", trace=traceback.format_exc())
             await asyncio.sleep(CEMU_RETRY_INTERVAL)
 
 
@@ -454,6 +518,8 @@ def main(*args: str) -> None:
         await ctx.shutdown()
         if ctx.sync_task:
             await ctx.sync_task
+        if ctx.session_log is not None:
+            ctx.session_log.close(ctx)
         if ctx.memory is not None:
             ctx.memory.close()
 
